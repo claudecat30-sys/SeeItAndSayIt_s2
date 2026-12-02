@@ -1,6 +1,102 @@
 <!DOCTYPE html>
 <html lang="tc">
-<head><!--SIS_LOGIN--><script src="../login.js"></script>
+<head><!--SNDFIX--><script>
+/* ===== 聲音相容層（iPhone／iPad／安卓共用，2026-12-02）=====
+   放在每一頁 <head> 最前面，比頁面自己的程式早執行。由 snd_patch.js 放進頁面（SNDFIX 標記之間）。
+   iPhone／iPad 的規定：聲音一定要在「手指點下去的當下」啟動；等資料讀完、或上一句播完才新建的播放器會被擋掉（沒聲音或卡住）。
+   1. 聲音環境（AudioContext）全頁只開一個，在第一次點按時就開好，之後每個功能（音效、做影片、預覽配音、錄音）都共用它。
+      各功能拿到的是它的「分身」：分身關掉（close）只會讓自己那一路靜音，不會關掉共用的那一個；resume 最多等 1.2 秒，不會卡住。
+   2. 播放器（new Audio）：每次點按時先備好幾個已經解鎖的播放器，之後程式要新的播放器就先給備好的。 */
+(function () {
+  if (window.__SND) return;
+  var S = window.__SND = { v: 1 };
+  var NAC = window.AudioContext || window.webkitAudioContext, real = null;
+  function getReal() { if (NAC && (!real || real.state === 'closed')) { try { real = new NAC(); } catch (e) { real = null; } } return real; }
+  function wake() { if (real && real.state !== 'running') { try { var p = real.resume(); if (p && p.catch) p.catch(function () {}); } catch (e) {} } }
+  S.ctx = function () { return real; };
+
+  /* ---- 1. 共用的聲音環境 ---- */
+  function facade() {
+    var r = getReal(); if (!r) throw new Error('AudioContext unavailable');
+    wake();
+    var out = null, closed = false;
+    var own = {
+      close: function () { closed = true; if (out) { try { out.disconnect(); } catch (e) {} } return Promise.resolve(); },
+      suspend: function () { return Promise.resolve(); },
+      resume: function () {
+        return new Promise(function (res) {
+          var done = false, f = function () { if (!done) { done = true; res(); } };
+          try { var p = r.resume(); if (p && p.then) p.then(f, f); else f(); } catch (e) { f(); }
+          setTimeout(f, 1200);
+        });
+      },
+      /* 舊版 Safari 的 decodeAudioData 只有回呼的寫法，這裡統一成可以 await */
+      decodeAudioData: function (buf, ok, err) {
+        return new Promise(function (res, rej) {
+          var fin = 0, p;
+          try { p = r.decodeAudioData(buf, function (b) { if (fin++) return; if (ok) ok(b); res(b); }, function (e) { if (fin++) return; if (err) err(e); rej(e || new Error('decode')); }); } catch (e) { if (!fin++) rej(e); return; }
+          if (p && p.then) p.then(function (b) { if (!fin++) res(b); }, function (e) { if (!fin++) rej(e); });
+        });
+      }
+    };
+    return new Proxy(r, {
+      get: function (t, k) {
+        if (k === 'destination') { if (!out) { out = t.createGain(); if (!closed) out.connect(t.destination); } return out; }
+        if (k === 'state') return closed ? 'closed' : t.state;
+        if (k === '__real') return t;
+        if (Object.prototype.hasOwnProperty.call(own, k)) return own[k];
+        var v = t[k]; return typeof v === 'function' ? v.bind(t) : v;
+      },
+      set: function (t, k, v) { try { t[k] = v; } catch (e) {} return true; }
+    });
+  }
+  if (NAC && typeof Proxy === 'function') {
+    var F = function AudioContext() { return facade(); };
+    F.prototype = NAC.prototype;
+    try { window.AudioContext = F; } catch (e) {}
+    try { if ('webkitAudioContext' in window) window.webkitAudioContext = F; } catch (e) {}
+  }
+
+  /* ---- 2. 已解鎖的播放器 ---- */
+  var NA = window.Audio, pool = [], SIL = '';
+  S.NativeAudio = NA;
+  try {      /* 0.05 秒的無聲 WAV */
+    var n = 400, b = new Uint8Array(44 + n), dv = new DataView(b.buffer), w = function (p, s) { for (var i = 0; i < s.length; i++) b[p + i] = s.charCodeAt(i); };
+    w(0, 'RIFF'); dv.setUint32(4, 36 + n, true); w(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+    dv.setUint32(24, 8000, true); dv.setUint32(28, 8000, true); dv.setUint16(32, 1, true); dv.setUint16(34, 8, true); w(36, 'data'); dv.setUint32(40, n, true);
+    for (var i = 0; i < n; i++) b[44 + i] = 128;
+    var bin = ''; for (i = 0; i < b.length; i++) bin += String.fromCharCode(b[i]);
+    SIL = 'data:audio/wav;base64,' + btoa(bin);
+  } catch (e) {}
+  function prime() {
+    if (!NA || !SIL) return;
+    while (pool.length < 3) {
+      var a = new NA(); a.preload = 'auto';
+      try { a.src = SIL; var p = a.play(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+      pool.push(a);
+    }
+  }
+  if (NA) {
+    var PA = function Audio(src) {
+      var a = pool.shift() || new NA();
+      if (arguments.length && src != null) a.src = src;
+      return a;
+    };
+    PA.prototype = NA.prototype;
+    try { window.Audio = PA; } catch (e) {}
+  }
+  S.pool = function () { return pool.length; };
+
+  /* ---- 每次點按：開好（或叫醒）共用的聲音環境、補滿備用播放器 ---- */
+  function onGesture() { getReal(); wake(); prime(); }
+  ['touchend', 'pointerup', 'click', 'keydown'].forEach(function (ev) {
+    window.addEventListener(ev, onGesture, { capture: true, passive: true });
+  });
+  /* 從別的 App 切回來、接完電話：聲音環境可能被系統暫停，先試著叫醒（叫不醒的話下一次點按會再叫一次） */
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) wake(); });
+  window.addEventListener('pageshow', wake);
+})();
+</script><!--/SNDFIX--><!--SIS_LOGIN--><script src="../login.js?v=20261207j"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>See It and Say It 教師手冊</title>
@@ -148,7 +244,7 @@ var lab=function(){var b=document.getElementById('fsb');if(b){b.textContent=on()
 window.__fsTog=function(){if(on()){set('1');try{(document.exitFullscreen||document.webkitExitFullscreen).call(document)}catch(e){}}else{set('0');go()}};
 document.addEventListener('DOMContentLoaded',function(){var b=document.getElementById('fsb');if(b){b.style.display='';b.onclick=window.__fsTog;lab()}});
 })();</script>
-</head>
+<!--SIS_TM--><link rel="stylesheet" href="../../ui/tm.css?v=20261206a"><!--/SIS_TM--></head>
 <body>
 <div id="top"><button class="tb" id="bk" style="display:none">‹</button><div class="logo">SIS</div><div class="tt"><b id="tt"></b><small id="ts"></small></div><button class="tb mobl" id="lst" style="display:none">☰</button><button class="tb" id="pall" style="display:none">▶</button><button class="tb" id="fsb" style="display:none" title="Full screen">⛶</button><button class="tb" id="fsm">A−</button><button class="tb" id="fsp">A+</button><button class="tb" id="enb" style="display:none">中英</button><button class="tb" id="lgb" style="display:none"></button></div>
 <div id="app"></div>
@@ -255,7 +351,7 @@ function next(){if(!playing)return;document.querySelectorAll('.speaking').forEac
  el.classList.add('speaking');el.scrollIntoView({behavior:'smooth',block:'center'});
  const parts=[];sisSplit(t).forEach(s=>{const key=sisKey(s);if(TMHAS[key])parts.push([key,"@"]);else if(SY)segs(s).forEach(p=>parts.push(p))});let k=0;
  const go=()=>{if(!playing)return;if(k>=parts.length){setTimeout(next,el.classList.contains('hh')?500:250);return}
-  const [s,l]=parts[k++];if(l==="@"){const au=TMAU=new Audio("audio/"+s.slice(0,2)+"/"+s+".mp3");let once=false;const st=()=>{if(once)return;once=true;go()};au.onended=()=>setTimeout(st,140);au.onerror=st;const p=au.play();if(p&&p.catch)p.catch(st);return}const u=new SpeechSynthesisUtterance(s);u.lang=l;const v=pickV(l);if(v)u.voice=v;u.rate=l.startsWith('en')?0.88:0.95;u.pitch=1.05;u.onend=go;u.onerror=go;SY.speak(u)};
+  const [s,l]=parts[k++];if(l==="@"){const au=TMAU=(window.TMAU1||(window.TMAU1=new Audio()));au.src="audio/"+s.slice(0,2)+"/"+s+".mp3";let once=false;const st=()=>{if(once)return;once=true;go()};au.onended=()=>setTimeout(st,140);au.onerror=st;const p=au.play();if(p&&p.catch)p.catch(st);return}const u=new SpeechSynthesisUtterance(s);u.lang=l;const v=pickV(l);if(v)u.voice=v;u.rate=l.startsWith('en')?0.88:0.95;u.pitch=1.05;u.onend=go;u.onerror=go;SY.speak(u)};
  go()}
 function sayOne(btn){const el=btn.closest('.say');if(btn.classList.contains('on')){stopAll();return}playEls([el],btn)}
 function sayCard(btn){if(btn.classList.contains('on')){stopAll();return}const c=btn.closest('.card');playEls([...c.querySelectorAll('.say')],btn)}

@@ -24,11 +24,66 @@
      用本機檔案開啟時，有些瀏覽器把每個 HTML 檔當成不同網站，只記一處會換頁就要重登。 */
   var HOURS = 12, TOK = 'sis_auth_ok';
   var mark = function () { try { sessionStorage.setItem(SES, '1'); } catch (e) {} try { localStorage.setItem(SES, String(Date.now() + HOURS * 36e5)); } catch (e) {} try { if (String(window.name).indexOf(TOK) < 0) window.name = (window.name ? window.name + ' ' : '') + TOK; } catch (e) {} };
+  /* 第四個地方：換頁時把一個 12 小時內有效的通行碼帶在網址上（?sis=…）。用本機檔案開啟時，有些瀏覽器不讓不同 HTML 檔共用上面三種紀錄，就靠這個。 */
+  /* 介面語言（中文介面／English 介面）跟著換頁：選擇存在瀏覽器裡（dino_ui），但用本機檔案開啟時不同 HTML 檔不共用，
+     所以換頁時把目前的選擇帶在網址上（?ui=zh 或 en），下一頁一載入就先寫回去，各頁原本的程式讀到的就是使用者選的語言。
+     只有使用者自己按語言切換鈕時才會改變。 */
+  var uiGet = function () { try { var v = localStorage.getItem('dino_ui'); return v === 'zh' || v === 'en' ? v : ''; } catch (x) { return ''; } };
+  try { var uq = new URLSearchParams(location.search).get('ui'); if (uq === 'zh' || uq === 'en') localStorage.setItem('dino_ui', uq); } catch (e) {}
+  window.SIS_UI = uiGet;
+  var tokMake = function () { var e = Date.now() + HOURS * 36e5; return e.toString(36) + '-' + hash('sisnav|' + e); };
+  var tokOk = function (t) { try { var p = String(t || '').split('-'), e = parseInt(p[0], 36); return p.length === 2 && e > Date.now() && e < Date.now() + HOURS * 36e5 + 6e4 && hash('sisnav|' + e) === p[1]; } catch (x) { return false; } };
+  var withTok = function (url) { try { var u = new URL(url, location.href); if (u.protocol !== location.protocol || u.host !== location.host || !/\.html?$/i.test(u.pathname)) return null; if (u.pathname === location.pathname) return null; if (tokOk(u.searchParams.get('sis'))) return null; u.searchParams.set('sis', tokMake()); var ui = uiGet(); if (ui) u.searchParams.set('ui', ui); return u.href; } catch (x) { return null; } };
+  /* 全螢幕不中斷：入口頁在全螢幕時會把各級頁面開在同一個畫面裡的框架（名稱 sis_shell）中，外層不換頁，全螢幕就不會被瀏覽器退出。
+     這裡是「框架裡的頁面」這一邊：頂部列的全螢幕鈕改成通知外層切換，並依外層回報的狀態顯示「全螢幕／退出全螢幕」。 */
+  try {
+    if (window.top !== window && /sis_shell/.test(String(window.name))) {
+      window.__SIS_SHELL = true;
+      /* 在框架裡，頁面自己不可以把「整頁」切成全螢幕（原本每一頁第一次點擊都會這樣做，結果是外層明明不是全螢幕，
+         按個返回鍵就突然跳成全螢幕）。全螢幕一律由外層管；影片等單一元件自己的全螢幕不受影響。 */
+      try { ['requestFullscreen', 'webkitRequestFullscreen'].forEach(function (k) { var o = Element.prototype[k]; if (!o) return; Element.prototype[k] = function () { if (this === document.documentElement || this === document.body) return Promise.resolve(); return o.apply(this, arguments); }; }); } catch (x) {}
+      var fsState = true;
+      var fsLabel = function () { try { var zh = (typeof UIZH !== 'undefined') ? UIZH : true; [].forEach.call(document.querySelectorAll('.fsbtn'), function (b) { var t = (fsState ? '🗗 ' : '⛶ ') + (zh ? (fsState ? '退出全螢幕' : '全螢幕') : (fsState ? 'Exit full screen' : 'Full screen')); if (b.textContent !== t) b.textContent = t; if (b.classList.contains('on') !== fsState) b.classList.toggle('on', fsState); }); } catch (x) {} };
+      window.addEventListener('message', function (ev) { var m = ev.data; if (m && m.sis === 'fs-state') { fsState = !!m.on; fsLabel(); } });
+      /* 各級入口頁左上角的返回鍵（原本是「回上一頁」）：在框架裡沒有上一頁可回，改成通知外層關掉框架、回到六本書入口頁 */
+      document.addEventListener('click', function (ev) { var k = ev.target && ev.target.closest && ev.target.closest('#cvbk'); if (!k) return; ev.preventDefault(); ev.stopImmediatePropagation(); try { parent.postMessage({ sis: 'home' }, '*'); } catch (x) {} }, true);
+      document.addEventListener('DOMContentLoaded', function () { try { var cb = document.getElementById('cvbk'); if (cb) cb.hidden = false; } catch (x) {} });
+      document.addEventListener('click', function (ev) { var b = ev.target && ev.target.closest && ev.target.closest('.fsbtn,#fsb'); if (!b) return; ev.preventDefault(); ev.stopImmediatePropagation(); try { parent.postMessage({ sis: 'fs-toggle' }, '*'); } catch (x) {} }, true);
+      /* 教師手冊、點讀學習的全螢幕鈕（#fsb）原本只在最外層才顯示；在框架裡也顯示出來，並跟著外層的狀態換圖示 */
+      var fsb = function () { try { var k = document.getElementById('fsb'); if (k) { k.style.display = ''; k.textContent = fsState ? '🗗' : '⛶'; k.classList.toggle('on', fsState); } } catch (x) {} };
+      window.addEventListener('message', function (ev) { var m = ev.data; if (m && m.sis === 'fs-state') fsb(); });
+      document.addEventListener('DOMContentLoaded', fsb);
+      /* 回報目前的網址給外層：外層記下來，重新整理時回到同一頁 */
+      var tell = function () { try { parent.postMessage({ sis: 'loc', href: location.href }, '*'); } catch (x) {} };
+      document.addEventListener('DOMContentLoaded', tell); window.addEventListener('hashchange', tell); window.addEventListener('pageshow', tell);
+      document.addEventListener('DOMContentLoaded', function () { try { new MutationObserver(fsLabel).observe(document.documentElement, { childList: true, subtree: true }); } catch (x) {} fsLabel(); try { parent.postMessage({ sis: 'fs-query' }, '*'); } catch (x) {} });
+    } else {
+      /* 不在框架裡（一般換頁）：各級入口頁左上角的返回鍵原本是「回上一頁」，但上一頁不一定是六本書選單
+         （例如從學生版按首頁回到入口頁之後，上一頁就是學生版），會變成怎麼按都回不去。改成固定回六本書選單，而且永遠顯示。 */
+      document.addEventListener('click', function (ev) { var k = ev.target && ev.target.closest && ev.target.closest('#cvbk'); if (!k) return; ev.preventDefault(); ev.stopImmediatePropagation(); var u = '../index.html'; try { u = withTok(u) || u; } catch (x) {} location.href = u; }, true);
+      document.addEventListener('DOMContentLoaded', function () { try { var cb = document.getElementById('cvbk'); if (cb) cb.hidden = false; } catch (x) {} });
+    }
+  } catch (e) {}
+  var carried = false, carry = function () { if (carried) return; carried = true;
+    window.SIS_TOK = tokMake;
+    document.addEventListener('click', function (ev) { try { var a = ev.target && ev.target.closest && ev.target.closest('a[href]'); if (!a) return; var n = withTok(a.href); if (n) a.href = n; } catch (x) {} }, true);
+    try { if (window.navigation && navigation.addEventListener) navigation.addEventListener('navigate', function (ev) { try { if (ev.hashChange || ev.downloadRequest != null || !ev.cancelable || ev.navigationType === 'reload' || ev.navigationType === 'traverse') return; var n = withTok(ev.destination.url); if (!n) return; ev.preventDefault(); setTimeout(function () { location.href = n; }, 0); } catch (x) {} }); } catch (x) {}
+  };
+  var qTok = false; try { qTok = tokOk(new URLSearchParams(location.search).get('sis')); } catch (e) {}
+  try { if (/[?&]sis=/.test(location.search)) { var cu = new URL(location.href); cu.searchParams.delete('sis'); cu.searchParams.delete('ui'); history.replaceState(history.state, '', cu.pathname + cu.search + cu.hash); } } catch (e) {}
+  /* 最外層的入口頁：每次「重新打開」（點檔案或輸入網址，不是從裡面的頁面走回來、也不是重新整理）一律從登入開始。
+     從各級頁面返回時網址上帶有通行碼，不會再問；重新整理和上一頁／下一頁也不會再問。 */
+  try {
+    var isRoot = !/\/S[1-6]\/[^\/]*$/.test(location.pathname) && !/\/tm\//.test(location.pathname);
+    var navT = ''; try { navT = (performance.getEntriesByType('navigation')[0] || {}).type || ''; } catch (e2) {}
+    if (isRoot && window.top === window && !qTok && navT === 'navigate') { sessionStorage.removeItem(SES); localStorage.removeItem(SES); window.name = String(window.name).replace(/\s*sis_auth_ok/g, ''); }
+  } catch (e) {}
   var authed = false; try { authed = sessionStorage.getItem(SES) === '1'; } catch (e) {}
+  if (!authed) authed = qTok;
   if (!authed) try { authed = +localStorage.getItem(SES) > Date.now(); } catch (e) {}
   if (!authed) try { authed = String(window.name).indexOf(TOK) >= 0; } catch (e) {}
   if (!authed && window.top !== window) try { authed = String(window.top.name).indexOf(TOK) >= 0; } catch (e) {}
-  if (authed) mark();
+  if (authed) { mark(); carry(); }
   if (authed) return;
   if (window.top !== window) { try { if (window.top.sessionStorage.getItem(SES) === '1') return; } catch (e) {} }
   var root = document.documentElement, st = document.createElement('style');
@@ -64,8 +119,12 @@
       e.preventDefault(); var u = U.value.trim(), p = P.value;
       if (!u || !p) { E.textContent = '請輸入帳號和密碼'; return; }
       if (!ok(u, p)) { E.textContent = '帳號或密碼不對，請再試一次'; card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake'); P.select(); return; }
-      save(u, p, Rm.checked); mark();
+      save(u, p, Rm.checked); mark(); carry();
       d.remove(); root.classList.remove('sis-lock');
+      /* 登入後自動進入全螢幕（按登入這一下就是使用者的操作，瀏覽器才允許）。同時記下「要全螢幕」，
+         之後換頁被瀏覽器退出全螢幕時，各頁原有的程式會在第一次點擊時回到全螢幕；要關掉就按畫面上的全螢幕鈕。 */
+      try { localStorage.setItem('dino_nofs', '0'); } catch (x) {}
+      try { if (window.top === window && !(document.fullscreenElement || document.webkitFullscreenElement)) { var rq = root.requestFullscreen || root.webkitRequestFullscreen; if (rq) { var pr = rq.call(root, { navigationUI: 'hide' }); if (pr && pr.catch) pr.catch(function () {}); } } } catch (x) {}
     };
     setTimeout(function () { try { (sv ? card.querySelector('.go') : P).focus(); } catch (x) {} }, 50);
   }
