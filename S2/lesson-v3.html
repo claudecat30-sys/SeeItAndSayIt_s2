@@ -5104,13 +5104,13 @@ async function exBoardYN(A,id){const e=EX.find(x=>x.id===id);await actReady();co
 
 /* ===== 全站自動發音鍵：凡是有中文或英文句子的文字塊，後面自動加 🔊（中英文都可念） ===== */
 (function(){
- const SKIP='button,input,textarea,select,option,a,svg,canvas,video,audio,#top,header,nav,.say,.gsay,.asay,[data-nosay],.gzon,.gzw,.gzstage,.pg,.bk,.spread,.wrbox,.wrpad,.adcue,.toast,.ov .x';
+ const SKIP='button,input,textarea,select,option,a,svg,canvas,video,audio,#top,header,nav,.say,.gsay,.asay,[data-nosay],.gzon,.gzw,.gzstage,.pg,.bk,.spread,.wrbox,.wrpad,.adcue,.toast,.ov .x,.wcard,.bgov';
  const BLOCK=/^(DIV|P|LI|UL|OL|H1|H2|H3|H4|H5|SECTION|TABLE|TR|TD|DL|DD|DT|FORM|ARTICLE|BLOCKQUOTE|PRE|IMG|CANVAS|VIDEO|SVG|BUTTON|INPUT|TEXTAREA|SELECT|LABEL)$/;
  function tx(el){return (el.innerText||'').replace(/🔊/g,'').replace(/\s+/g,' ').trim()}
  function ok(el){
   if(el.dataset.asay||el.closest(SKIP))return false;
   for(const c of el.children){if(BLOCK.test(c.tagName))return false}
-  if(el.querySelector('button,.say,.gsay,.asay'))return false;
+  if(el.querySelector('button,.say,.say1,.gsay,.asay'))return false;
   const n=el.nextElementSibling;if(n&&(n.matches('.say,.gsay,.asay')||/🔊/.test(n.textContent||'')&&n.tagName==='BUTTON'))return false;
   const p=el.parentElement;if(p&&p.querySelector(':scope>.say,:scope>.gsay,:scope>button[data-say]')&&p.children.length<=3)return false;
   const t=tx(el);if(!t||/🔊/.test(t))return false;
@@ -5309,16 +5309,16 @@ const SMUT1=[s=>s.replace(/\bis\b/,'are'),s=>s.replace(/\bare\b/,'is'),s=>s.repl
 const SMUT2=[s=>s.replace(/\b(are|They|We) ([a-z]+)s\b/,'$1 $2'),s=>s.replace(/\b(a|an) ([a-z]{3,})(?<!s)\b(?=[.?!])/,'$1 $2s'),s=>s.replace(/\bHe\b/,'She'),s=>s.replace(/\bShe\b/,'He'),s=>s.replace(/\bThis\b/,'These')];
 const SMUT=()=>[...shuf(SMUT1),...shuf(SMUT2)];
 const wordPool=()=>Object.keys(WI()).filter(w=>/^[a-z]{3,9}$/.test(w));
-function extraOpt(opts,right){const low=opts.map(o=>String(o).toLowerCase());const ok=c=>c&&!low.includes(String(c).toLowerCase());
+/*ehwFix*/const SNDL={c:'kqs',k:'cq',q:'ck',s:'cz',z:'s',g:'j',j:'g',i:'y',y:'i'};const sndx=(r,x)=>(SNDL[String(r).toLowerCase()]||'').includes(String(x).toLowerCase());function extraOpt(opts,right){const low=opts.map(o=>String(o).toLowerCase());const rt1=String(right).replace(/<[^>]*>/g,'').trim().toLowerCase();const ok=c=>c&&!low.includes(String(c).toLowerCase());
  const img=opts.every(o=>/^<img/.test(o));if(img){const used=opts.map(o=>(o.match(/src="([^"]*)"/)||[])[1]);const W=shuf(wordPool());for(const w of W){const s=isrc(w);if(s&&!used.includes(s))return opts[0].replace(/src="[^"]*"/,`src="${s}"`)}return null}
- const lt=opts.every(o=>/^<span class="lt">.<\/span>$/.test(o));if(lt){const ls=opts.map(o=>o.replace(/<[^>]*>/g,''));const up=/[A-Z]/.test(ls[0]);const c=on1('abcdefghijklmnopqrstuvwxyz'.split('').filter(x=>!ls.map(y=>y.toLowerCase()).includes(x)));return `<span class="lt">${up?c.toUpperCase():c}</span>`}
+ const lt=opts.every(o=>/^<span class="lt">.<\/span>$/.test(o));if(lt){const ls=opts.map(o=>o.replace(/<[^>]*>/g,''));const up=/[A-Z]/.test(ls[0]);const c=on1('abcdefghijklmnopqrstuvwxyz'.split('').filter(x=>!ls.map(y=>y.toLowerCase()).includes(x)&&!sndx(rt1,x)));return `<span class="lt">${up?c.toUpperCase():c}</span>`}
  const mn=opts.every(o=>/^<div class="many n\d+">/.test(o));if(mn){const ns=opts.map(o=>+o.match(/many n(\d+)/)[1]);const im=(opts[0].match(/<img[^>]*>|<span>[^<]*<\/span>/)||[''])[0];const k=on1([1,2,3,4,5,6,7,8,9,10].filter(x=>!ns.includes(x)));return `<div class="many n${k}">${im.repeat(k)}</div>`}
  if(opts.some(o=>/</.test(o)))return null;
  const short=opts.every(o=>!/\s/.test(o));
  if(short){const CW=['red','blue','yellow','green','black','white','orange','pink','purple','brown'];if(low.every(o=>CW.includes(o))){const c=on1(CW.filter(x=>!low.includes(x)));return capLike(opts[0],c)}const NW=['one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve'];if(low.every(o=>NW.includes(o))){const c=on1(NW.filter(x=>!low.includes(x)));return capLike(opts[0],c)}if(low.every(o=>/^\d+$/.test(o))){const c=on1([1,2,3,4,5,6,7,8,9,10].map(String).filter(x=>!low.includes(x)));return c}
- if(low.every(o=>o.length<=2&&/^[a-z]+$/.test(o))&&low.some(o=>o.length===2)&&!low.every(o=>P4.GW.includes(o))){const c=on1(['ch','sh','th','wh','s','h','c','t','k'].filter(x=>!low.includes(x)));return capLike(opts[0],c)}
+ if(low.every(o=>o.length<=2&&/^[a-z]+$/.test(o))&&low.some(o=>o.length===2)&&!low.every(o=>P4.GW.includes(o))){const sm=i=>low.every(o=>o.length===2&&o[i]===low[0][i]);const cand=sm(1)?('lr'.includes(low[0][1])?'bcdfgpst':'bdfghjklmnprstvw').split('').filter(x=>!sndx(rt1[0],x)).map(x=>x+low[0][1]):sm(0)?'lmnwtkp'.split('').map(x=>low[0][0]+x):['ch','sh','th','wh','s','h','c','t','k'];const c=on1(cand.filter(x=>!low.includes(x)));if(c)return capLike(opts[0],c)}
  for(const cls of [P4.GW,P4.BE,P4.PRON,P4.ART,P4.DIG]){if(low.every(o=>cls.includes(o))){const c=on1(cls.filter(x=>!low.includes(x)));if(c)return capLike(opts[0],c)}}
-  if(low.every(o=>o.length===1&&/[a-z]/.test(o))){const up=/[A-Z]/.test(opts[0]);const pool=low.every(o=>P4.VOW.includes(o))?P4.VOW:'abcdefghijklmnopqrstuvwxyz'.split('');const c=on1(pool.filter(x=>!low.includes(x)));return c?(up?c.toUpperCase():c):null}
+  if(low.every(o=>o.length===1&&/[a-z]/.test(o))){const up=/[A-Z]/.test(opts[0]);const pool=low.every(o=>P4.VOW.includes(o))?P4.VOW:'abcdefghijklmnopqrstuvwxyz'.split('');const c=on1(pool.filter(x=>!low.includes(x)&&!sndx(rt1,x)));return c?(up?c.toUpperCase():c):null}
   const fam=low.every(o=>o.slice(0,2)===String(right).toLowerCase().slice(0,2))||/^[A-Z]{2,}$/.test(right);
   if(fam){for(let t=0;t<40;t++){const c=misspell(right);if(ok(c))return c}}
   const W=wordPool();for(let t=0;t<40;t++){const c=capLike(right,on1(W));if(ok(c))return c}return null}
@@ -5344,8 +5344,8 @@ const G={ABC,pic,many,has,shuf,pk,one:on1,ri,an,mc,mcs,lnm,
  scramble:(n,pool)=>pk(pool,n).map(w=>{let s;do{s=shuf(w.split(''))}while(s.join('')===w&&w.length>1);return {kind:'order',q:`${pic(w)}<p>Put the letters in order to make the word.<span class="zhx">把字母排成正確的單字</span></p>`,tiles:s,ans:w.split(''),join:'',say:w}}),
  arrange:(n,sents)=>pk(sents,n).map(s=>{const a=s.split(' ');let t;do{t=shuf(a)}while(t.join(' ')===s&&a.length>1);return {kind:'order',q:'<p>Put the words in order to make a sentence.<span class="zhx">把單字排成正確的句子</span></p>',tiles:t,ans:a,join:' ',say:s,words:1}}),
  alpha:(n,from,to)=>Array.from({length:n},()=>{const s=ri(ABC.indexOf(from),ABC.indexOf(to)-4);const lo=Math.random()<.5;const seq=ABC.slice(s,s+5).split('').map(c=>lo?c.toLowerCase():c);let t;do{t=shuf(seq)}while(t.join('')===seq.join(''));return {kind:'order',q:'<p>Put them in ABC order.<span class="zhx">照字母順序排一排（A B C …）</span></p>',tiles:t,ans:seq,join:' ',say:'',letters:1}}),
- firstPic:(n,pool)=>pk(pool.filter(has),n).map(w=>{const L=w[0].toUpperCase();const o=shuf([L,...pk(ABC.split('').filter(x=>x!==L),3)]);return mc(`${pic(w)}<button class="btn sm sec" data-say="${esc(w)}">🔊 聽單字</button><p>What is the first letter of this word?<span class="zhx">這個單字的第一個字母是？</span></p>`,w,o.map(x=>`<span class="lt">${x}${x.toLowerCase()}</span>`),o.indexOf(L),{after:w})}),
- missFirst:(n,pool)=>pk(pool.filter(has),n).map(w=>{const L=w[0].toLowerCase();const o=shuf([L,...pk('abcdefghijklmnopqrstuvwxyz'.split('').filter(x=>x!==L),3)]);return mc(`${pic(w)}<p class="enw">_${esc(w.slice(1))}</p><p>Which letter is missing?<span class="zhx">缺了哪一個字母？</span></p>`,w,o.map(x=>`<span class="lt">${x}</span>`),o.indexOf(L),{after:w})}),
+ firstPic:(n,pool)=>pk(pool.filter(has),n).map(w=>{const L=w[0].toUpperCase();const o=shuf([L,...pk(ABC.split('').filter(x=>x!==L&&!sndx(L,x)),3)]);return mc(`${pic(w)}<button class="btn sm sec" data-say="${esc(w)}">🔊 聽單字</button><p>What is the first letter of this word?<span class="zhx">這個單字的第一個字母是？</span></p>`,w,o.map(x=>`<span class="lt">${x}${x.toLowerCase()}</span>`),o.indexOf(L),{after:w})}),
+ missFirst:(n,pool)=>pk(pool.filter(has),n).map(w=>{const L=w[0].toLowerCase();const o=shuf([L,...pk('abcdefghijklmnopqrstuvwxyz'.split('').filter(x=>x!==L&&!sndx(L,x)),3)]);return mc(`${pic(w)}<p class="enw">_${esc(w.slice(1))}</p><p>Which letter is missing?<span class="zhx">缺了哪一個字母？</span></p>`,w,o.map(x=>`<span class="lt">${x}</span>`),o.indexOf(L),{after:w})}),
  initLetter:(n,list)=>pk(list.filter(x=>has(x[0])),n).map(([w,L,o])=>{const op=shuf([L,...o]);return mc(`${pic(w)}<button class="btn sm sec" data-say="${esc(w)}">🔊 再聽一次</button><p>Listen and circle the first letter.<span class="zhx">聽一聽，圈出開頭的字母</span></p>`,w,op.map(x=>`<span class="lt">${x}</span>`),op.indexOf(L),{after:w})}),
  blankLetters:(n,list)=>pk(list.filter(x=>has(x[0])),n).map(([w,shown,right,wrongs])=>mcs(`${pic(w)}<button class="btn sm sec" data-say="${esc(w)}">🔊 再聽一次</button><p class="enw">${esc(shown)}</p><p>Listen. What goes in the blank?<span class="zhx">聽一聽，空格要填什麼？</span></p>`,w,right,wrongs,{after:w})),
  picWord:(n,pool,ask='What is this? Choose the right word.<span class="zhx">這是什麼？選出正確的單字</span>')=>{const P=pool.filter(has);return pk(P,n).map(w=>mcs(`${pic(w)}<p>${ask}</p>`,'',w,pk(P.filter(x=>x!==w),3),{after:w}))},
